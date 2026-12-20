@@ -1,7 +1,7 @@
 Package:fcScan
 Type: Package
 Title: fcScan for detecting clusters of coordinates with user defined options
-Version: 1.7.4
+Version: 1.29.0
 biocViews: GenomeAnnotation, Clustering
 Authors@R: c(
     person("Abdullah", "El-Kurdi", email="ak161@aub.edu.lb", role = c("aut")),
@@ -12,7 +12,7 @@ Maintainer: Pierre Khoueiry <pk17@aub.edu.lb> Abdullah El-Kurdi <ak161@aub.edu.l
 Description: This package is used to detect combination of genomic coordinates falling within a user defined window size along with user defined overlap between identified neighboring clusters. It can be used for genomic data where the clusters are built on a specific chromosome or specific strand. Clustering can be performed with a "greedy" option allowing thus the presence of additional sites within the allowed window size.
 License: Artistic-2.0
 Encoding: UTF-8
-Imports: stats, plyr, VariantAnnotation, SummarizedExperiment, rtracklayer, GenomicRanges, methods, IRanges, foreach, doParallel, parallel
+Imports: stats, VariantAnnotation, SummarizedExperiment, rtracklayer, GenomicRanges, methods, IRanges, foreach, doParallel, parallel
 VignetteBuilder: knitr
 Suggests: RUnit, BiocGenerics, BiocStyle, knitr, rmarkdown
 RoxygenNote: 6.1.0
