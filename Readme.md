@@ -10,7 +10,8 @@ Changes for the next release
 + Fixed greedy candidate selection so sites are indexed by their genomic positions, and sequence groups with too few sites are safely skipped.
 + Order and excluded-site checks now compare site names exactly; non-greedy order counts are checked against each condition.
 + Condition counts are validated as non-negative integers, and partial-site handling covers windows with no fully contained sites.
-+ Added regression tests for these cases and removed the unused `plyr` dependency.
++ Added regression tests for the bug fixes, window/gap boundaries, and partial-overlap thresholds in both greedy modes.
++ Removed the unused `plyr` dependency.
 
 Dependencies
 -----------

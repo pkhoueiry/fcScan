@@ -643,6 +643,118 @@ test_getCluster <- function() {
         partial_only_expected
     )
 
+    # Window comparisons include exact boundaries for every cluster_by mode.
+    boundary_input <- data.frame(
+        seqnames = rep("chr1", 2),
+        start = c(0, 5),
+        end = c(4, 9),
+        strand = "+",
+        site = c("a", "b")
+    )
+    boundary_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 1L, end = 9L),
+        strand = "*",
+        sites = "a,b",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    for (mode in c("endsStarts", "middles", "starts", "ends")) {
+        checkEquals(
+            getCluster(boundary_input, w = 5, c = c(a = 1, b = 1),
+                cluster_by = mode, verbose = TRUE),
+            boundary_expected
+        )
+    }
+    checkEquals(
+        getCluster(boundary_input, w = 8, c = c(a = 1, b = 1),
+            cluster_by = "startsEnds", verbose = TRUE),
+        boundary_expected
+    )
+    checkEquals(
+        getCluster(boundary_input, w = 7, c = c(a = 1, b = 1),
+            cluster_by = "startsEnds", verbose = TRUE),
+        NULL
+    )
+
+    # Site-gap thresholds accept equality for both minimum and maximum gaps.
+    gap_input <- data.frame(
+        seqnames = rep("chr1", 2),
+        start = c(0, 4),
+        end = c(2, 6),
+        strand = "+",
+        site = c("a", "b")
+    )
+    gap_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 1L, end = 6L),
+        strand = "*",
+        sites = "a,b",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    gap_failure_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 1L, end = 6L),
+        strand = "*",
+        sites = "a,b",
+        isCluster = FALSE,
+        status = "siteOverlap"
+    )
+    checkEquals(
+        getCluster(gap_input, w = 5, c = c(a = 1, b = 1),
+            site_overlap = 3, verbose = TRUE),
+        gap_expected
+    )
+    checkEquals(
+        getCluster(gap_input, w = 5, c = c(a = 1, b = 1),
+            site_overlap = 4, verbose = TRUE),
+        gap_failure_expected
+    )
+    checkEquals(
+        getCluster(gap_input, w = 5, c = c(a = 1, b = 1),
+            site_overlap = -3, verbose = TRUE),
+        gap_expected
+    )
+    checkEquals(
+        getCluster(gap_input, w = 5, c = c(a = 1, b = 1),
+            site_overlap = -2, verbose = TRUE),
+        gap_failure_expected
+    )
+
+    # Partial-overlap percentages are tested in both greedy implementations.
+    partial_threshold_input <- data.frame(
+        seqnames = rep("chr1", 2),
+        start = c(0, 3),
+        end = c(1, 13),
+        strand = "+",
+        site = c("a", "b")
+    )
+    partial_threshold_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 1L, end = 13L),
+        strand = "*",
+        sites = "a,b",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    for (greedy_mode in c(FALSE, TRUE)) {
+        checkEquals(
+            getCluster(partial_threshold_input, w = 4,
+                c = c(a = 1, b = 1), greedy = greedy_mode,
+                include_partial_sites = TRUE,
+                partial_overlap_percentage = 0.1, verbose = TRUE),
+            partial_threshold_expected
+        )
+        checkEquals(
+            getCluster(partial_threshold_input, w = 4,
+                c = c(a = 1, b = 1), greedy = greedy_mode,
+                include_partial_sites = TRUE,
+                partial_overlap_percentage = 0.12, verbose = TRUE),
+            NULL
+        )
+    }
+
     # Counts must be integers, and non-greedy order counts must match by site.
     expect_error(getCluster(x1, w = 10, c = c(s1 = 1.5, s2 = 1),
         verbose = TRUE))
