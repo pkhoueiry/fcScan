@@ -60,8 +60,9 @@ in condition must be explicitly defined")
         stop("Names of conditions must be unique")
     }
 
-    if(length(which(c<0))!=0 | !(is.numeric(c))){
-        stop("Only positive integers are allowed")
+    if (!is.numeric(c) || anyNA(c) || any(!is.finite(c)) ||
+        any(c < 0) || any(c %% 1 != 0)) {
+        stop("Conditions must be non-negative integers")
     }
 
     ## overlap will accept integers only
@@ -92,11 +93,10 @@ in condition must be explicitly defined")
 
     ##check if number of sites is equal betweeb condition and order
     if(greedy == FALSE){
-        count_elements <- c(count(order)$freq)
-        names(count_elements) <- count(order)$x
-        if(!(all(sort(count_elements) == sort(c)))){
-            stop("Greedy is FALSE and order is smaller/larger than condition")
-            }
+        order_counts <- tabulate(match(order, names(c)), nbins = length(c))
+        if (!all(order_counts == c)) {
+            stop("Greedy is FALSE and order counts do not match condition")
+        }
         }
     }
     
@@ -227,33 +227,41 @@ in condition must be explicitly defined")
         cat("Some threads are not going to be used\n")
     }
     
-    unique_seqnames = unique((seqnames(x)))
-
-    ## creating an array to fill results
-    res = array(data = NA, dim = c(length(x), ncol = 7))
-    colnames(res) = c("seqnames", "start", "end", "site", "strand",
-                        "isCluster", "status")
-
+    seqname_groups <- split(
+        x,
+        factor(as.character(seqnames(x)),
+            levels = unique(as.character(seqnames(x))))
+    )
+    eligible_seqnames <- names(seqname_groups)[
+        lengths(seqname_groups) >= n
+    ]
 
     ## looping over chromosomes and call cluster_sites
     cat("Running getCluster using",threads,"threads\n")
     registerDoParallel(threads)
-    if(length(x) >= n && greedy == FALSE){
-        final <- foreach(chr=unique(as.character(seqnames(x))),
+    if(length(x) >= n && length(eligible_seqnames) > 0 && greedy == FALSE){
+        final <- foreach(chr=eligible_seqnames,
         .combine = rbind) %dopar% {
-            gr = subset(x, seqnames == chr)
+            gr = seqname_groups[[chr]]
             gr = sort(gr, ignore.strand = TRUE)
+            res = array(data = NA, dim = c(length(gr), ncol = 7))
+            colnames(res) = c("seqnames", "start", "end", "site", "strand",
+                                "isCluster", "status")
             cluster_by_greedy_false(gr, w, c, overlap, n,
                     res, s, greedy, order, sitesToExclude, 
                     site_orientation, site_overlap, allow_clusters_overlap,
                     cluster_by, include_partial_sites, 
                     partial_overlap_percentage)
         }
-    } else if(length(x) >= n && greedy == TRUE){
-        final <- foreach(chr=unique(as.character(seqnames(x))),
+    } else if(length(x) >= n && length(eligible_seqnames) > 0 &&
+                greedy == TRUE){
+        final <- foreach(chr=eligible_seqnames,
         .combine = rbind) %dopar% {
-            gr = subset(x, seqnames == chr)
+            gr = seqname_groups[[chr]]
             gr = sort(gr, ignore.strand = TRUE)
+            res = array(data = NA, dim = c(length(gr), ncol = 7))
+            colnames(res) = c("seqnames", "start", "end", "site", "strand",
+                                "isCluster", "status")
             cluster_by_greedy_true(gr, w, c, overlap, n,
                     res, s, greedy, order, sitesToExclude, 
                     site_orientation, site_overlap, allow_clusters_overlap,
@@ -621,6 +629,7 @@ cluster_by_greedy_true <- function(gr, w, c, overlap, n, res, s, greedy, order,
 
     start_site <- start(gr)
     end_site <- end(gr)
+    middle_site <- start_site + floor(width(gr) / 2)
     end_coordinate_check <- 0
     site <- gr$site
     exclusion_ls <- sitesToExclude
@@ -630,6 +639,7 @@ cluster_by_greedy_true <- function(gr, w, c, overlap, n, res, s, greedy, order,
 
     isCluster <- FALSE
 
+    # The input is sorted by start, so each window ends at this boundary.
     for(i in seq_len(length(gr)-1)){
         #Check overlap - Zero overlap returns all clusters
         #either overlapping or not
@@ -650,12 +660,17 @@ cluster_by_greedy_true <- function(gr, w, c, overlap, n, res, s, greedy, order,
 
         #cluster_by: startEnds
         if(cluster_by == "startsEnds"){
-            indices <- which(end_site <= start_site[i] + w)[
-                i:(length(end_site <= start_site[i] + w))]
-            indices <- indices[!is.na(indices)]
+            window_end <- start_site[i] + w
+            last_candidate <- findInterval(window_end, start_site)
+            candidate_range <- seq.int(i, last_candidate)
+            indices <- candidate_range[end_site[candidate_range] <= window_end]
 
             if(include_partial_sites && is.null(partial_overlap_percentage)){
-                last_site <- indices[length(indices)]
+                last_site <- if (length(indices)) {
+                    indices[length(indices)]
+                } else {
+                    i - 1L
+                }
                 while(last_site < length(gr)){
                     if(end_site[(last_site+1)] >= start_site[i] + w & 
                     start_site[i] + w >= start_site[(last_site+1)] & 
@@ -668,7 +683,11 @@ cluster_by_greedy_true <- function(gr, w, c, overlap, n, res, s, greedy, order,
             }
 
             if(include_partial_sites && !(is.null(partial_overlap_percentage))){
-                last_site <- indices[length(indices)]
+                last_site <- if (length(indices)) {
+                    indices[length(indices)]
+                } else {
+                    i - 1L
+                }
                 while(last_site < length(gr)){
                     if(end_site[(last_site+1)] >= start_site[i] + w & 
                     start_site[i] + w >= start_site[(last_site+1)] & 
@@ -687,35 +706,40 @@ cluster_by_greedy_true <- function(gr, w, c, overlap, n, res, s, greedy, order,
 
         #cluster_by: endsStarts
         else if(cluster_by == "endsStarts"){
-            indices <- which(start_site <= end_site[i] + w)[
-                i:(length(start_site <= end_site[i] + w))]
-            indices <- indices[!is.na(indices)]
+            window_end <- end_site[i] + w
+            last_candidate <- findInterval(window_end, start_site)
+            indices <- seq.int(i, last_candidate)
         }
 
         #cluster_by: middles        
         else if(cluster_by == "middles"){
-            indices <- which(start_site + floor(width(gr)/2) <= 
-                (start_site[i] + floor(width(gr)[i]/2)) + w)[
-                    i:length(start_site + floor(width(gr)/2) <= 
-                        (start_site[i] + floor(width(gr)[i]/2)) + w)]
-            indices <- indices[!is.na(indices)]
+            window_end <- middle_site[i] + w
+            last_candidate <- findInterval(window_end, start_site)
+            candidate_range <- seq.int(i, last_candidate)
+            indices <- candidate_range[middle_site[candidate_range] <=
+                window_end]
         }
 
         #cluster_by: starts
         else if(cluster_by == "starts"){
-            indices <- which(start_site <= start_site[i] + w)[
-                i:(length(start_site <= start_site[i] + w))]
-            indices <- indices[!is.na(indices)]
+            window_end <- start_site[i] + w
+            last_candidate <- findInterval(window_end, start_site)
+            indices <- seq.int(i, last_candidate)
         }
 
         #cluster_by: ends
         else if(cluster_by == "ends"){
-            indices <- which(end_site <= end_site[i] + w)[
-                i:(length(end_site <= end_site[i] + w))]
-            indices <- indices[!is.na(indices)]
+            window_end <- end_site[i] + w
+            last_candidate <- findInterval(window_end, start_site)
+            candidate_range <- seq.int(i, last_candidate)
+            indices <- candidate_range[end_site[candidate_range] <= window_end]
             
             if(include_partial_sites && is.null(partial_overlap_percentage)){
-                last_site <- indices[length(indices)]
+                last_site <- if (length(indices)) {
+                    indices[length(indices)]
+                } else {
+                    i - 1L
+                }
                 while(last_site < length(gr)){
                 if((end_site[last_site+1] - end_site[i] > w) && 
                     (end_site[i] + w >= start_site[last_site+1]) && 
@@ -728,7 +752,11 @@ cluster_by_greedy_true <- function(gr, w, c, overlap, n, res, s, greedy, order,
 
             else if(include_partial_sites && 
             !(is.null(partial_overlap_percentage))){
-                last_site <- indices[length(indices)]
+                last_site <- if (length(indices)) {
+                    indices[length(indices)]
+                } else {
+                    i - 1L
+                }
                 while(last_site < length(gr)){
                 if((end_site[last_site+1] - end_site[i] > w) && 
                     (end_site[i] + w >= start_site[last_site+1]) && 
@@ -814,27 +842,34 @@ testCombn <- function(ls, c, order, sitesToExclude, so, s_orientation,
     site_overlap_check <- FALSE
 
     #check for minimum number of sites if satisfying condition
-    for (key in names(c)) {
-        if (sum((ls == key)) < c[key]) {
-            ans$logical = FALSE
-            ans$status = "combnFail"
-            return(ans)
-        }
+    site_counts <- tabulate(match(ls, names(c)), nbins = length(c))
+    if (any(site_counts < c)) {
+        ans$logical = FALSE
+        ans$status = "combnFail"
+        return(ans)
     }
 
     if(is.null(order)){ ## order doesn't matter
         ans$logical = TRUE
         ans$status = "PASS"
     }else{ # check for order validity
-        if(grepl(paste(order,collapse=";"),paste(ls,collapse=";")) == TRUE 
-            & is.null(s_orientation))
+        window_count <- length(ls) - length(order) + 1L
+        order_matches <- rep(FALSE, max(0L, window_count))
+        if (window_count > 0L) {
+            order_matches[] <- TRUE
+            for (i in seq_along(order)) {
+                order_matches <- order_matches &
+                    ls[i:(i + window_count - 1L)] == order[i]
+            }
+        }
+
+        if(any(order_matches) && is.null(s_orientation))
         {
             ans$logical = TRUE
             ans$status = "PASS"
         }
         # check for sites orientation validity 
-        else if(grepl(paste(order,collapse=";"),paste(ls,collapse=";")) == TRUE 
-            & !(is.null(s_orientation))){
+        else if(any(order_matches) && !(is.null(s_orientation))){
             for(i in seq_along(ls)){#use of seq_along as advised by BiocCheck
                 temp <- as.vector(na.omit(ls[i:(i+length(order)-1)]))
                 if((length(temp) == length(order)) && (all(temp == order)) && 
@@ -858,38 +893,25 @@ testCombn <- function(ls, c, order, sitesToExclude, so, s_orientation,
     
     # check for excluded sites - zero sites in condition
     if(!(is.null(sitesToExclude))){
-        for (exc_site in sitesToExclude){
-            if(length(grep(exc_site, ls, value = TRUE))>0){
+        if(any(ls %in% sitesToExclude)){
             ans$logical = FALSE
             ans$status = "excludedSites"
-        }
         }
     }
 
     # check for distance between sites within cluster
     if(s_overlap != 0){
+        site_gaps <- start_site[-1L] - end_site[-length(end_site)]
         if(s_overlap > 0){
         #if s_overlap is positive, 
         #it means sites should have min distance and above
-            for(i in seq_len(length(start_site)-1)){
-                if((cbind(start_site, end_site)[(i+1),1]) - 
-                    (cbind(start_site, end_site)[(i),2]) < s_overlap){
-                    site_overlap_check <- TRUE
-                    break
-                }
-            }
+            site_overlap_check <- any(site_gaps < s_overlap)
         }
 
         #if s_overlap is negative, 
         #it means sites should have max distance and below
         else if(s_overlap < 0){
-            for(i in seq_len(length(start_site)-1)){
-                if((cbind(start_site, end_site)[(i+1),1]) - 
-                    (cbind(start_site, end_site)[(i),2]) > abs(s_overlap)){
-                    site_overlap_check <- TRUE
-                    break
-                }
-            }
+            site_overlap_check <- any(site_gaps > abs(s_overlap))
         }
         
         if(site_overlap_check){

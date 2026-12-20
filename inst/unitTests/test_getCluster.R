@@ -430,6 +430,16 @@ t43 = GRanges(
 )
 
 test_getCluster <- function() {
+    expect_error <- function(expr) {
+        errored <- tryCatch({
+            force(expr)
+            FALSE
+        }, error = function(e) TRUE)
+        if (!errored) {
+            stop("Expected getCluster() to reject invalid input")
+        }
+    }
+
     #general test t1#
     checkEquals(getCluster(x1, w = 11, c = c("s1" = 1, "s2" = 1), greedy = FALSE, order = c("s1","s2"), s = "+", verbose = TRUE), t1)
     #same previous test t1, but specifying sites "-" - so expecting NULL#
@@ -520,5 +530,123 @@ test_getCluster <- function() {
     checkEquals(getCluster(x1, w = 10, c = c("s1" = 1, "s2" = 1), greedy = FALSE, cluster_by="ends", include_partial_sites=TRUE, allow_clusters_overlap = TRUE, partial_overlap_percentage=0.6, verbose = TRUE), t42)
     # test t43 - cluster_by = 'ends', greedy = T, include_partial_sites = TRUE, allow_clusters_overlap = TRUE and partial_overlap_percentage=0.6
     checkEquals(getCluster(x1, w = 10, c = c("s1" = 1, "s2" = 1), greedy = TRUE, cluster_by="ends", include_partial_sites=TRUE, allow_clusters_overlap = TRUE, partial_overlap_percentage=0.6, verbose = TRUE), t43)
+
+    # A chromosome with too few sites for the requested combination is skipped.
+    sparse_chr_input <- data.frame(
+        seqnames = c("chr1", "chr1", "chr1", "chr2"),
+        start = c(1, 3, 5, 1),
+        end = c(2, 4, 6, 2),
+        strand = "*",
+        site = c("s1", "s2", "s1", "s2")
+    )
+    sparse_chr_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 2L, end = 6L),
+        strand = "*",
+        sites = "s1,s2,s1",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    checkEquals(
+        getCluster(sparse_chr_input, w = 10, c = c(s1 = 2, s2 = 1),
+            greedy = FALSE, verbose = TRUE),
+        sparse_chr_expected
+    )
+
+    # Excluded site names are matched exactly, not as substrings.
+    exclusion_input <- data.frame(
+        seqnames = c("chr1", "chr2", "chr2"),
+        start = c(100, 10, 15),
+        end = c(101, 12, 16),
+        strand = "*",
+        site = c("s1", "s10", "s2")
+    )
+    exclusion_expected <- GRanges(
+        seqnames = "chr2",
+        ranges = IRanges(start = 11L, end = 16L),
+        strand = "*",
+        sites = "s10,s2",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    checkEquals(
+        getCluster(exclusion_input, w = 10,
+            c = c(s1 = 0, s10 = 1, s2 = 1), greedy = TRUE,
+            verbose = TRUE),
+        exclusion_expected
+    )
+
+    # Order names are compared literally rather than interpreted as regexes.
+    regex_order_input <- data.frame(
+        seqnames = rep("chr1", 2),
+        start = c(1, 3),
+        end = c(2, 4),
+        strand = "+",
+        site = c(".+", ".*")
+    )
+    regex_order_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 2L, end = 4L),
+        strand = "*",
+        sites = ".+,.*",
+        isCluster = FALSE,
+        status = "orderFail"
+    )
+    checkEquals(
+        getCluster(regex_order_input, w = 10,
+            c = c(".*" = 1, ".+" = 1), greedy = FALSE,
+            order = c(".*", ".+"), verbose = TRUE),
+        regex_order_expected
+    )
+
+    # Greedy candidate indices follow genomic row positions, not match order.
+    greedy_candidates_input <- data.frame(
+        seqnames = rep("chr1", 4),
+        start = c(1, 2, 4, 6),
+        end = c(100, 3, 5, 13),
+        strand = "+",
+        site = c("a", "a", "a", "b")
+    )
+    greedy_candidates_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 3L, end = 13L),
+        strand = "*",
+        sites = "a,a,b",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    checkEquals(
+        getCluster(greedy_candidates_input, w = 10, c = c(a = 2, b = 1),
+            greedy = TRUE, verbose = TRUE),
+        greedy_candidates_expected
+    )
+
+    # Partial-site handling also works when no site is fully within the window.
+    partial_only_input <- data.frame(
+        seqnames = rep("chr1", 2),
+        start = c(1, 3),
+        end = c(100, 100),
+        strand = "+",
+        site = c("a", "b")
+    )
+    partial_only_expected <- GRanges(
+        seqnames = "chr1",
+        ranges = IRanges(start = 2L, end = 100L),
+        strand = "*",
+        sites = "a,b",
+        isCluster = TRUE,
+        status = "PASS"
+    )
+    checkEquals(
+        getCluster(partial_only_input, w = 10, c = c(a = 1, b = 1),
+            greedy = TRUE, include_partial_sites = TRUE, verbose = TRUE),
+        partial_only_expected
+    )
+
+    # Counts must be integers, and non-greedy order counts must match by site.
+    expect_error(getCluster(x1, w = 10, c = c(s1 = 1.5, s2 = 1),
+        verbose = TRUE))
+    expect_error(getCluster(x1, w = 10, c = c(s1 = 2, s2 = 1),
+        greedy = FALSE, order = c("s1", "s2", "s2"), verbose = TRUE))
 
 }
