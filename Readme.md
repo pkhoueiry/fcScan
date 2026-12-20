@@ -3,7 +3,7 @@ fcScan
 
 fcScan is a Bioconductor package aiming at clustering genomic features based on a defined window size and combination of sites.
 
-![Diagram showing fcScan inputs, search criteria, function call, and example output](images/fcScan-summary.png)
+![Diagram showing fcScan inputs, search criteria, function call, and example output](images/fcScan-summary-diagram.png)
 
 See the [fcScan paper](https://link.springer.com/article/10.1186/s12859-020-3536-4) for the method and its applications.
 
