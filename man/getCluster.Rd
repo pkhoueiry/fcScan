@@ -11,17 +11,20 @@ threads = 1, verbose = FALSE)
 
 }
 \description{
-Given a data frame or a GRanges object or a list of bed/vcf files, this
-function will look for clusters of genomic features found within a user
-defined window size and satisfiying user defined categorical conditions.
+Given a data frame, a GRanges object, or a list of BED/VCF files, this
+function looks for clusters of genomic features within a user-defined window
+and satisfying user-defined categorical conditions.
 }
 
 \arguments{
-    \item{x}{Vector of file names or a data frame}
+    \item{x}{Vector of file names, a data frame, or a GRanges object}
 
-    \item{w}{Value for the desired cluster size (numeric)}
+    \item{w}{Non-negative integer window size}
 
-    \item{c}{A named vector for condition relative to each site name}
+    \item{c}{A vector of non-negative integer site counts. For data frame and
+              GRanges inputs, name each count with its site name; for file
+              inputs, unnamed counts are numbered automatically. A count of
+              zero excludes that site from clusters}
 
     \item{overlap}{numeric; If negative, it will correspond to the maximum
                 overlap allowed between consecutive clusters, if positive,
@@ -41,20 +44,22 @@ defined window size and satisfiying user defined categorical conditions.
     \item{s}{character; The strand to cluster on. Can be "+", "-" or
                 "*". The default is set to "*" which indicate both clusters}
 
-    \item{order}{vector; A vector containing the desired order of sites 
-                        within the identified clusters.
-                        The default is set to NULL indicating that the 
-                        order of sites is not important}
+    \item{order}{Vector specifying the desired site order within identified
+                 clusters. Site names are matched exactly. When
+                 \code{greedy = FALSE}, the number of occurrences of each
+                 site in \code{order} must match its count in \code{c}.
+                 The default is \code{NULL}, meaning order is not important}
                         
     \item{site_orientation}{vector; A vector containing the desired
                         orientation of the sites within the identified
                         clusters. The default is set to NULL}
                         
-    \item{site_overlap}{numeric; Same as "overlap" but for sites.
+    \item{site_overlap}{Numeric; same as \code{overlap}, but for sites.
                     If negative, it will correspond to the maximum
                     overlap allowed between consecutive sites. If positive,
                     it will correspond to the minimum gap allowed between
-                    consecutive sites. The default is set to 0}
+                    consecutive sites. A gap equal to the specified threshold
+                    is allowed. The default is 0}
 
     \item{cluster_by}{vector; A vector containing one clustering option.
                     A clustering option is the way in which sites in 
@@ -96,10 +101,11 @@ defined window size and satisfiying user defined categorical conditions.
                     according to the available number of threads.
                     The default is set to 1}
 
-    \item{verbose}{logical; If FALSE, only clusters that passed
-                        combination condition are shown. used for
-                        debugging purposes. By default it is
-                        set to FALSE}
+    \item{verbose}{Logical; if \code{FALSE}, only clusters that pass all
+                   conditions are returned. If \code{TRUE}, candidate
+                   clusters that fail order, orientation, exclusion, or
+                   site-overlap checks are also returned with a status.
+                   The default is \code{FALSE}}
 }
 
 \details{
@@ -118,7 +124,21 @@ The user can also choose to cluster on a specific strand by using the strand
 option, and specific seqname by specifying the seqnames as an
 argument.
 
-\emph{x} is a vector of files or a data frame.
+\emph{c} must contain non-negative integer counts. A zero count marks the
+corresponding site as excluded. Site names used for order and exclusion checks
+are compared exactly, rather than as regular expressions or partial matches.
+With \code{greedy = FALSE}, the per-site counts in \emph{order} must match
+\emph{c}.
+
+Sites are processed independently within each sequence name. A sequence with
+fewer input sites than the total count requested in \emph{c} cannot contain a
+cluster and is skipped. For complete sites, a distance equal to the window
+size is allowed. Partial sites at the end of a cluster can be included with
+\code{include_partial_sites = TRUE}; when
+\code{partial_overlap_percentage} is supplied, it sets the minimum fraction
+of the partial site that must fall within the window.
+
+\emph{x} is a vector of files, a data frame, or a GRanges object.
 When data frame is given as input, it should have 5 columns
 \emph{seqnames start end strand site}. \emph{start} and \emph{end} column
 need to be numeric or integer and the rest of the columns are of type
@@ -162,6 +182,7 @@ greedy = TRUE, overlap = -5, s = "+", order = c("s1","s2","s1"))
 
 \value{
 The returned value is a GRanges object containing the clusters.
+If no cluster is found, the function returns NULL.
 }
 
 \author{
